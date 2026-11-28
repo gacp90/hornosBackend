@@ -112,6 +112,13 @@ const getTemperaturasInterval = async (req, res = response) => {
     try {
         const { intervalo, termometro, fechaInicio, fechaFin } = req.body;
 
+        if (!ObjectId.isValid(termometro)) {
+            return res.status(404).json({
+                ok: false,
+                msg: 'Error en el ID de la termocupla'
+            });
+        }
+
         const inicio = moment(fechaInicio).toDate();
         const fin = moment(fechaFin).toDate();
         const intervaloMs = Number(intervalo) * 60 * 1000;
@@ -123,14 +130,12 @@ const getTemperaturasInterval = async (req, res = response) => {
             });
         }
 
-        // IMPORTANTE: aggregate() NO convierte strings a ObjectId automáticamente como find().
-        // Si en tu Schema "termometro" es ObjectId, descomenta la línea de abajo:
-        // const termometroId = new mongoose.Types.ObjectId(termometro);
+        const termometroId = new ObjectId(termometro);
 
         const temperaturas = await Temperatura.aggregate([
             {
                 $match: {
-                    termometro, // Cambia por `termometro: termometroId` si es ObjectId en tu modelo
+                    termometro: termometroId,
                     fecha: { $gte: inicio, $lt: fin }
                 }
             },
@@ -139,7 +144,6 @@ const getTemperaturasInterval = async (req, res = response) => {
             },
             {
                 $group: {
-                    // Calcula el número de intervalo (0, 1, 2...) al que pertenece cada fecha
                     _id: {
                         $floor: {
                             $divide: [
@@ -156,6 +160,13 @@ const getTemperaturasInterval = async (req, res = response) => {
             },
             {
                 $replaceRoot: { newRoot: '$ultimoRegistro' }
+            },
+            {
+                // Replica tu método toJSON del modelo (_id -> teid, sin __v)
+                $addFields: { teid: '$_id' }
+            },
+            {
+                $project: { _id: 0, __v: 0 }
             }
         ]).allowDiskUse(true);
 
