@@ -37,4 +37,6 @@ temperaturaSchema.method('toJSON', function() {
 
 });
 
+temperaturaSchema.index({ termometro: 1, fecha: 1 });
+
 module.exports = model('Temperaturas', temperaturaSchema);

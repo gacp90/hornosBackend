@@ -55,54 +55,120 @@ const getTemperatura = async(req, res) => {
 // /** ======================================================================
 //  *  GET TEMPERATURA INTERVAL
 // =========================================================================*/
+//const getTemperaturasInterval = async (req, res = response) => {
+//    try {
+//        let { intervalo, termometro, fechaInicio, fechaFin } = req.body;
+//
+//        fechaInicio = moment(fechaInicio).toDate();
+//        fechaFin = moment(fechaFin).toDate();
+//
+//        // Obtener todos los registros en una sola consulta
+//        const registros = await Temperatura.find({
+//            termometro,
+//            fecha: { $gte: fechaInicio, $lte: fechaFin }
+//        }).sort({ fecha: 1 }); // Ordenar por fecha ascendente
+//
+//        if (!registros.length) {
+//            return res.json({ ok: true, temperaturas: [], total: 0 });
+//        }
+//
+//        // Agrupar los registros por intervalos de tiempo
+//        let fechaActual = moment(fechaInicio);
+//        const temperaturas = [];
+//
+//        while (fechaActual.isBefore(fechaFin)) {
+//            const fechaLapsoFin = fechaActual.clone().add(intervalo, "minutes");
+//
+//            // Filtrar registros dentro de este intervalo
+//            const registrosEnLapso = registros.filter(
+//                (r) => moment(r.fecha).isBetween(fechaActual, fechaLapsoFin, null, "[)")
+//            );
+//
+//            // Tomar el último registro del intervalo
+//            if (registrosEnLapso.length) {
+//                temperaturas.push(registrosEnLapso[registrosEnLapso.length - 1]);
+//            }
+//
+//            fechaActual = fechaLapsoFin;
+//        }
+//
+//        res.json({ 
+//            ok: true, 
+//            temperaturas, 
+//            total: temperaturas.length 
+//        });
+//
+//    } catch (error) {
+//        console.log(error);
+//        return res.status(500).json({
+//            ok: false,
+//            msg: "Error inesperado, por favor intente nuevamente"
+//        });
+//    }
+//};
+
 const getTemperaturasInterval = async (req, res = response) => {
     try {
-        let { intervalo, termometro, fechaInicio, fechaFin } = req.body;
+        const { intervalo, termometro, fechaInicio, fechaFin } = req.body;
 
-        fechaInicio = moment(fechaInicio).toDate();
-        fechaFin = moment(fechaFin).toDate();
+        const inicio = moment(fechaInicio).toDate();
+        const fin = moment(fechaFin).toDate();
+        const intervaloMs = Number(intervalo) * 60 * 1000;
 
-        // Obtener todos los registros en una sola consulta
-        const registros = await Temperatura.find({
-            termometro,
-            fecha: { $gte: fechaInicio, $lte: fechaFin }
-        }).sort({ fecha: 1 }); // Ordenar por fecha ascendente
-
-        if (!registros.length) {
-            return res.json({ ok: true, temperaturas: [], total: 0 });
+        if (!intervaloMs || intervaloMs <= 0) {
+            return res.status(400).json({
+                ok: false,
+                msg: 'El intervalo debe ser un número mayor a 0'
+            });
         }
 
-        // Agrupar los registros por intervalos de tiempo
-        let fechaActual = moment(fechaInicio);
-        const temperaturas = [];
+        // IMPORTANTE: aggregate() NO convierte strings a ObjectId automáticamente como find().
+        // Si en tu Schema "termometro" es ObjectId, descomenta la línea de abajo:
+        // const termometroId = new mongoose.Types.ObjectId(termometro);
 
-        while (fechaActual.isBefore(fechaFin)) {
-            const fechaLapsoFin = fechaActual.clone().add(intervalo, "minutes");
-
-            // Filtrar registros dentro de este intervalo
-            const registrosEnLapso = registros.filter(
-                (r) => moment(r.fecha).isBetween(fechaActual, fechaLapsoFin, null, "[)")
-            );
-
-            // Tomar el último registro del intervalo
-            if (registrosEnLapso.length) {
-                temperaturas.push(registrosEnLapso[registrosEnLapso.length - 1]);
+        const temperaturas = await Temperatura.aggregate([
+            {
+                $match: {
+                    termometro, // Cambia por `termometro: termometroId` si es ObjectId en tu modelo
+                    fecha: { $gte: inicio, $lt: fin }
+                }
+            },
+            {
+                $sort: { fecha: 1 }
+            },
+            {
+                $group: {
+                    // Calcula el número de intervalo (0, 1, 2...) al que pertenece cada fecha
+                    _id: {
+                        $floor: {
+                            $divide: [
+                                { $subtract: ['$fecha', inicio] },
+                                intervaloMs
+                            ]
+                        }
+                    },
+                    ultimoRegistro: { $last: '$$ROOT' }
+                }
+            },
+            {
+                $sort: { _id: 1 }
+            },
+            {
+                $replaceRoot: { newRoot: '$ultimoRegistro' }
             }
+        ]).allowDiskUse(true);
 
-            fechaActual = fechaLapsoFin;
-        }
-
-        res.json({ 
-            ok: true, 
-            temperaturas, 
-            total: temperaturas.length 
+        return res.json({
+            ok: true,
+            temperaturas,
+            total: temperaturas.length
         });
 
     } catch (error) {
-        console.log(error);
+        console.error(error);
         return res.status(500).json({
             ok: false,
-            msg: "Error inesperado, por favor intente nuevamente"
+            msg: 'Error inesperado, por favor intente nuevamente'
         });
     }
 };
